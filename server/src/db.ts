@@ -52,6 +52,11 @@ if (!playerColumns.includes('archived')) {
   db.exec('ALTER TABLE players ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
 }
 
+// Existing games and clients that omit the option keep the original cash-out limit.
+if (!db.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'allow_profit_cashouts'").get()) {
+  db.exec('ALTER TABLE games ADD COLUMN allow_profit_cashouts INTEGER NOT NULL DEFAULT 0 CHECK (allow_profit_cashouts IN (0, 1))');
+}
+
 export function tx<T>(fn: () => T): T {
   db.exec('BEGIN IMMEDIATE');
   try {

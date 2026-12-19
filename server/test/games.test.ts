@@ -12,6 +12,7 @@ const [anna, ben, chris] = ['Anna', 'Ben', 'Chris'].map(player);
 
 test('a full game: rebuys, cash-outs, settlement and ranking', () => {
   let g = games.createGame(2000, [anna, ben, chris]);
+  assert.equal(g.allowProfitCashouts, false);
   assert.equal(g.totals.onTable, 6000);
 
   g = games.rebuy(g.id, ben);
@@ -55,6 +56,33 @@ test('player detail lists closed games newest first with results that add up to 
   const d = playerDetail(anna);
   assert.deepEqual(d.games.slice(0, 2).map((x) => [x.gameId, x.result]), [[later.id, 800], [g.id, -500]]);
   assert.equal(d.games.reduce((s, x) => s + x.result, 0), d.stats!.net);
+});
+
+test('profit cash-outs can cross zero, be undone and settle as credit', () => {
+  const [a, b, c] = ['Eva', 'Finn', 'Gus'].map(player);
+  const { id } = games.createGame(1000, [a, b, c], true);
+  games.cashout(id, a);
+  const profit = games.cashout(id, a);
+  assert.equal(profit.allowProfitCashouts, true);
+  assert.equal(profit.players[0].debt, -1000);
+  assert.equal(games.cashout(id, a).players[0].debt, -2000);
+  assert.equal(games.getGame(id).totals.onTable, 0);
+
+  const log = games.gameLog(id);
+  const insufficient = { status: 409, code: 'insufficient_chips' };
+  assert.throws(() => games.cashout(id, a), insufficient);
+  assert.throws(() => games.cashout(id, b), insufficient);
+  assert.throws(() => games.deleteEvent(id, log[0].id), insufficient);
+  assert.throws(() => games.removeFromGame(id, b), insufficient);
+  assert.deepEqual(games.gameLog(id), log);
+  assert.deepEqual(games.undo(id), profit);
+
+  const closed = games.closeGame(id, new Map([[a, 500], [b, 500], [c, 0]]));
+  assert.deepEqual(closed.players.map((p) => p.result), [1500, -500, -1000]);
+  assert.deepEqual(closed.transfers.map((t) => [t.from, t.to, t.amount]), [[c, a, 1000], [b, a, 500]]);
+  assert.equal(ranking(null).rows.find((p) => p.playerId === a)?.net, 1500);
+  assert.equal(games.reopenGame(id).allowProfitCashouts, true);
+  assert.equal(games.rebuy(id, a).players[0].debt, 0);
 });
 
 test('late join is undone completely', () => {

@@ -53,7 +53,11 @@ api.get('/games', (_req, res) => {
 api.post('/games', (req, res) => {
   const buyIn = int(req.body?.buyIn, 'buy-in', 1, MAX_CENTS);
   const ids = Array.isArray(req.body?.playerIds) ? req.body.playerIds.map((v: unknown) => int(v, 'player', 1)) : [];
-  res.status(201).json(games.createGame(buyIn, ids));
+  const allowProfitCashouts = req.body?.allowProfitCashouts;
+  if (allowProfitCashouts !== undefined && typeof allowProfitCashouts !== 'boolean') {
+    throw new HttpError(400, 'invalid', 'Invalid allowProfitCashouts', { field: 'allowProfitCashouts' });
+  }
+  res.status(201).json(games.createGame(buyIn, ids, allowProfitCashouts));
 });
 
 api.get('/games/:id', (req, res) => {
