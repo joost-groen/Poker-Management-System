@@ -6,6 +6,7 @@ import { settle } from './settle.ts';
 interface GameRow {
   id: number;
   buy_in: number;
+  allow_profit_cashouts: number;
   status: GameStatus;
   started_at: string;
   closed_at: string | null;
@@ -74,6 +75,7 @@ export function getGame(id: number): Game {
   return {
     id: g.id,
     buyIn: g.buy_in,
+    allowProfitCashouts: g.allow_profit_cashouts === 1,
     status: g.status,
     startedAt: g.started_at,
     closedAt: g.closed_at,
@@ -115,12 +117,13 @@ function assertPlayers(ids: number[]) {
   if (found.n !== ids.length) throw new HttpError(400, 'unknown_player', 'Unknown player');
 }
 
-export function createGame(buyIn: number, playerIds: number[]): Game {
+export function createGame(buyIn: number, playerIds: number[], allowProfitCashouts = false): Game {
   const ids = [...new Set(playerIds)];
   if (ids.length < 2) throw new HttpError(400, 'min_players', 'Pick at least 2 players');
   assertPlayers(ids);
   const id = tx(() => {
-    const gameId = Number(db.prepare('INSERT INTO games (buy_in) VALUES (?)').run(buyIn).lastInsertRowid);
+    const insert = db.prepare('INSERT INTO games (buy_in, allow_profit_cashouts) VALUES (?, ?)');
+    const gameId = Number(insert.run(buyIn, Number(allowProfitCashouts)).lastInsertRowid);
     const join = db.prepare('INSERT INTO game_players (game_id, player_id) VALUES (?, ?)');
     for (const pid of ids) {
       join.run(gameId, pid);
@@ -155,26 +158,38 @@ export function rebuy(id: number, playerId: number): Game {
   return getGame(id);
 }
 
+// Profit can come from another player's buy-in. Removing that buy-in must still
+// leave a table total that can be settled with non-negative final stacks.
+function editLedger(id: number, edit: () => void): Game {
+  return tx(() => {
+    liveRow(id);
+    edit();
+    const updated = getGame(id);
+    if (updated.allowProfitCashouts && updated.totals.onTable < 0) {
+      throw new HttpError(409, 'insufficient_chips', 'Not enough chips on the table');
+    }
+    return updated;
+  });
+}
+
 export function cashout(id: number, playerId: number): Game {
-  liveRow(id);
-  const p = inGame(getGame(id), playerId);
-  // Only the stake can leave the table mid-game; profit is paid out at settlement.
-  if (p.buyins - p.cashouts < 1) {
-    throw new HttpError(409, 'no_debt', `${p.name} has no debt left to cash out`, { name: p.name });
-  }
-  insertEvent.run(id, playerId, 'cashout', 0);
-  return getGame(id);
+  return editLedger(id, () => {
+    const g = getGame(id);
+    const p = inGame(g, playerId);
+    if (!g.allowProfitCashouts && p.debt < g.buyIn) {
+      throw new HttpError(409, 'no_debt', `${p.name} has no debt left to cash out`, { name: p.name });
+    }
+    insertEvent.run(id, playerId, 'cashout', 0);
+  });
 }
 
 export function undo(id: number): Game {
-  liveRow(id);
-  const last = lastEventStmt.get(id) as GameEvent | undefined;
-  if (!last) throw new HttpError(409, 'nothing_to_undo', 'Nothing to undo');
-  tx(() => {
+  return editLedger(id, () => {
+    const last = lastEventStmt.get(id) as GameEvent | undefined;
+    if (!last) throw new HttpError(409, 'nothing_to_undo', 'Nothing to undo');
     db.prepare('DELETE FROM events WHERE id = ?').run(last.id);
     dropIfEmpty.run(id, last.playerId, id, last.playerId);
   });
-  return getGame(id);
 }
 
 export function closeGame(id: number, stacks: Map<number, number>): Game {
@@ -233,22 +248,18 @@ export function gameLog(id: number): LogEvent[] {
 
 /** Removes any single entry of a live game's log; a player left without entries leaves the game. */
 export function deleteEvent(id: number, eventId: number): Game {
-  liveRow(id);
-  const e = db.prepare('SELECT player_id AS playerId FROM events WHERE id = ? AND game_id = ?').get(eventId, id) as { playerId: number } | undefined;
-  if (!e) throw new HttpError(404, 'event_not_found', 'Entry not found');
-  tx(() => {
+  return editLedger(id, () => {
+    const e = db.prepare('SELECT player_id AS playerId FROM events WHERE id = ? AND game_id = ?').get(eventId, id) as { playerId: number } | undefined;
+    if (!e) throw new HttpError(404, 'event_not_found', 'Entry not found');
     db.prepare('DELETE FROM events WHERE id = ?').run(eventId);
     dropIfEmpty.run(id, e.playerId, id, e.playerId);
   });
-  return getGame(id);
 }
 
 export function removeFromGame(id: number, playerId: number): Game {
-  liveRow(id);
-  inGame(getGame(id), playerId);
-  tx(() => {
+  return editLedger(id, () => {
+    inGame(getGame(id), playerId);
     db.prepare('DELETE FROM events WHERE game_id = ? AND player_id = ?').run(id, playerId);
     db.prepare('DELETE FROM game_players WHERE game_id = ? AND player_id = ?').run(id, playerId);
   });
-  return getGame(id);
 }

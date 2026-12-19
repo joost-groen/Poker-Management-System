@@ -81,11 +81,11 @@ function LiveGame({ g, busy, act, error }: ViewProps) {
             <span className="grow">{t.common.player}</span>
             <span className="col-debt">
               {t.common.debt}
-              <Info label={t.game.aboutDebt}>{t.game.infoDebt(eur(0))}</Info>
+              <Info label={t.game.aboutDebt}>{g.allowProfitCashouts ? t.newGame.infoProfitCashouts : t.game.infoDebt(eur(0))}</Info>
             </span>
             <span className="col-actions">
               {t.game.rebuyOut}
-              <Info label={t.game.aboutActions}>{t.game.infoActions(eur(g.buyIn))}</Info>
+              <Info label={t.game.aboutActions}>{t.game.infoActions(eur(g.buyIn), g.allowProfitCashouts)}</Info>
             </span>
           </div>
           <ul className="list">
@@ -94,7 +94,7 @@ function LiveGame({ g, busy, act, error }: ViewProps) {
                 <span className="grow min0">
                   <span className="row gap-s">
                     <span className="strong ellipsis">{p.name}</span>
-                    {p.debt === 0 && <span className="badge">{t.game.profit}</span>}
+                    {p.debt <= 0 && <span className="badge">{t.game.profit}</span>}
                   </span>
                   <span className="muted small block">
                     {t.common.buyins(p.buyins)}
@@ -107,7 +107,8 @@ function LiveGame({ g, busy, act, error }: ViewProps) {
                     onClick={() => act('/rebuy', 'POST', { playerId: p.playerId })}>
                     <Plus />
                   </button>
-                  <button className="square-btn" type="button" disabled={busy || p.debt < g.buyIn} aria-label={t.game.cashoutAria(p.name)}
+                  <button className="square-btn" type="button" aria-label={t.game.cashoutAria(p.name)}
+                    disabled={busy || (g.allowProfitCashouts ? g.totals.onTable : p.debt) < g.buyIn}
                     onClick={() => act('/cashout', 'POST', { playerId: p.playerId })}>
                     <Minus />
                   </button>

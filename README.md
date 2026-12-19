@@ -6,7 +6,7 @@ Mobile-first bookkeeping for home poker games: buy-ins, rebuys, cash-outs, end-o
 
 - Everyone starts with one **buy-in** of `x` €. The buy-in is fixed per game.
 - **Rebuy**: when your stack is below `x`, buy in again for `x`. Your debt grows by `x` (2x, 3x, …).
-- **Cash out**: hand back `x` in chips to lower your debt by `x`. Only possible while you still have debt — profit can't leave the table before the end. At debt €0 you play on pure profit.
+- **Cash out** by returning one buy-in in chips. By default, cash-outs stop when your debt reaches €0. Select **Allow cashing out winnings** when creating a game to keep cashing out while at least one buy-in remains on the table. Negative debt counts as credit at settlement. For example, a final stack of €10 and debt of −€20 give a result of +€30.
 - **Settle**: count every final stack. They must add up to what is on the table (buy-ins − cash-outs). Result = final stack − debt; the app lists the fewest payments that square everyone.
 - **Ranking**: sum of results over all closed games, filterable per year.
 - **Player page**: stats plus a balance chart: the running total of a player's results, one point per closed game. Drag across it (or use the arrow keys) to see the date, result and balance of each game.
@@ -94,7 +94,7 @@ docker compose cp poker-bank:/data/backups ./backups
 
 Admins can also download everything at once: **Settings → Admin → Download backup** in Poker Bank, or the same button on Play's **Admin** page (`GET /api/admin/backup`, admin PIN or a Play admin account). It is one `.tar.gz` with consistent copies of `poker.db` and `online.db` taken at the same moment, a `manifest.json` (sizes, SHA-256 checksums, counts) and `RESTORE.txt`. To restore: stop the app, put both files into `/data` (removing any `-wal`/`-shm` files next to them) and start it again.
 
-**Updating from a version without Play**: nothing to migrate. Poker Bank's database and its schema are left exactly as they are, and Play creates its own `online.db` next to it on first start; the old version still runs on the same data if you ever need to go back.
+**Upgrading an existing server**. Download a fresh backup before updating and keep the existing `poker-data` volume. On startup, Poker Bank adds the `allow_profit_cashouts` column to `games` if missing. It defaults to off for existing games and older clients. No manual data conversion is needed. Play uses a separate `online.db` and creates it on first start if missing.
 
 | Env | Default | |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ All amounts are integer cents. Types: [shared/types.ts](shared/types.ts). Errors
 | GET | `/api/players/:id` | – |
 | PATCH / DELETE 🔒 | `/api/players/:id` | `{ name }` / – → `{ deleted, archived }` |
 | POST 🔒 | `/api/players/:id/restore` | – |
-| GET / POST | `/api/games` | `{ buyIn, playerIds[] }` |
+| GET / POST | `/api/games` | `{ buyIn, playerIds[], allowProfitCashouts?: boolean }` (defaults to false) |
 | GET | `/api/games/:id` | – |
 | PATCH / DELETE 🔒 | `/api/games/:id` | `{ date: "YYYY-MM-DD" }` / – |
 | POST | `/api/games/:id/rebuy` · `/cashout` · `/join` | `{ playerId }` |

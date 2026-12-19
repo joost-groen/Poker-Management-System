@@ -25,6 +25,7 @@ export function NewGame() {
   const last = loadLast();
   const players = useApi<Player[]>('/players');
   const [buyIn, setBuyIn] = useState(last.buyIn);
+  const [allowProfitCashouts, setAllowProfitCashouts] = useState(false);
   const [custom, setCustom] = useState(PRESETS.includes(last.buyIn) ? '' : String(last.buyIn / 100));
   const [selected, setSelected] = useState<Set<number>>(new Set(last.players));
   const [newName, setNewName] = useState('');
@@ -68,7 +69,7 @@ export function NewGame() {
     setBusy(true);
     try {
       const ids = [...selected];
-      const g = await api<Game>('/games', 'POST', { buyIn, playerIds: ids });
+      const g = await api<Game>('/games', 'POST', { buyIn, playerIds: ids, allowProfitCashouts });
       try {
         localStorage.setItem(LAST_KEY, JSON.stringify({ buyIn, players: ids }));
       } catch {
@@ -116,6 +117,17 @@ export function NewGame() {
           value={custom}
           onChange={(e) => onCustom(e.target.value)}
         />
+        <div className="row">
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={allowProfitCashouts}
+              onChange={(e) => setAllowProfitCashouts(e.target.checked)}
+            />
+            <span>{t.newGame.allowProfitCashouts}</span>
+          </label>
+          <Info label={t.newGame.allowProfitCashouts}>{t.newGame.infoProfitCashouts}</Info>
+        </div>
       </section>
 
       <section className="stack">

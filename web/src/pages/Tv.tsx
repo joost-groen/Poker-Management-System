@@ -164,7 +164,7 @@ export function Tv({ id }: { id: number | null }) {
                 <span className="grow min0">
                   <span className="tv-name">
                     {p.name}
-                    {g.status === 'live' && p.debt === 0 && <span className="badge">{t.game.profit}</span>}
+                    {g.status === 'live' && p.debt <= 0 && <span className="badge">{t.game.profit}</span>}
                   </span>
                   <span className="muted tv-meta">
                     {t.common.buyins(p.buyins)}

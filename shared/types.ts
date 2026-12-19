@@ -14,7 +14,7 @@ export interface GamePlayer {
   name: string;
   buyins: number;
   cashouts: number;
-  /** (buyins - cashouts) * buyIn — what the player owes before their final stack is counted. */
+  /** (buyins - cashouts) * buyIn. Negative debt is credit at settlement. */
   debt: number;
   finalStack: number | null;
   /** finalStack - debt: positive = receives, negative = pays. Null while live. */
@@ -45,6 +45,7 @@ export interface LogEvent extends GameEvent {
 export interface Game {
   id: number;
   buyIn: number;
+  allowProfitCashouts: boolean;
   status: GameStatus;
   startedAt: string;
   closedAt: string | null;
@@ -181,6 +182,7 @@ export type ErrorCode =
   | 'not_in_game'
   | 'already_in_game'
   | 'no_debt'
+  | 'insufficient_chips'
   | 'nothing_to_undo'
   | 'event_not_found'
   | 'stacks_incomplete'
