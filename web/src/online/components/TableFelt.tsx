@@ -5,6 +5,7 @@ import { holeCardAt, PACE, type HandView } from '../../../../shared/poker/view.t
 import { handName, useOT, type OnlineDict } from '../i18n.ts';
 import { justDealt } from '../stage.ts';
 import { CardSlot, cardText, PlayingCard } from './PlayingCard.tsx';
+import { TableRing } from './TableRing.tsx';
 
 export interface SeatInfo {
   name: string;
@@ -130,6 +131,7 @@ export function TableFelt({ maxSeats, seats, hand, youSeat, format, clock, onTak
   const winners = new Set(hand?.result?.pots.flatMap((p) => p.winners) ?? []);
   const playing = hand ? winningCards(hand) : new Set<Card>();
   const relOf = (seat: number) => (seat - anchor + maxSeats) % maxSeats;
+  const angleOf = (seat: number) => 90 + (relOf(seat) * 360) / maxSeats;
   const seatSpot = (seat: number) => spot(relOf(seat), maxSeats, ...SEAT);
   const betSpot = (seat: number) => spot(relOf(seat), maxSeats, ...BET);
 
@@ -179,7 +181,9 @@ export function TableFelt({ maxSeats, seats, hand, youSeat, format, clock, onTak
   }, [hand]);
 
   return (
-    <div className="o-felt">
+    <div className={`o-felt${maxSeats % 3 === 0 ? ' low' : maxSeats % 4 === 0 ? ' tight' : ''}`}>
+      <TableRing rx={SEAT[0] / 100} ry={SEAT[1] / 100} acting={acting === null ? null : angleOf(acting)}
+        winners={hand?.result ? hand.players.filter((p) => winners.has(p.id) && hand.result!.net[p.id] > 0).map((p) => angleOf(p.seat)) : []} />
       <div className="o-middle">
         <div className="o-board">
           {Array.from({ length: 5 }, (_, i) => {

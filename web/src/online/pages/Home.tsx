@@ -6,6 +6,7 @@ import { Back } from '../../components/Icons.tsx';
 import { eur, signed, tone } from '../../format.ts';
 import { useAccount } from '../api.ts';
 import { readBotStats } from '../botStats.ts';
+import { Art } from '../components/Art.tsx';
 import { OnlineNav } from '../components/Nav.tsx';
 import { Sparkline } from '../components/Sparkline.tsx';
 import { amount, signedBb } from '../format.ts';
@@ -35,7 +36,7 @@ export function Home() {
     <>
       <main className="o-page">
         <header className="o-head">
-          <a className="icon-btn" href="#/" aria-label={t.nav.backToBank}><Back /></a>
+          <a className="icon-btn back" href="#/" aria-label={t.nav.backToBank}><Back /></a>
           <h1>{t.home.title}</h1>
           {account && <a className="o-avatar" href="#/online/me" aria-label={t.nav.profile}>{account.avatar}</a>}
         </header>
@@ -53,16 +54,16 @@ export function Home() {
           )}
 
           <nav className="o-modes wide" aria-label={t.nav.sections}>
-            <a className="o-mode mint" href="#/online/practice">
-              <span className="o-emoji" aria-hidden="true">🃏</span>
+            <a className="o-mode" href="#/online/practice">
+              <Art kind="practice" />
               <strong>{t.home.practice}</strong>
             </a>
-            <a className="o-mode lilac" href="#/online/learn">
-              <span className="o-emoji" aria-hidden="true">🎓</span>
+            <a className="o-mode" href="#/online/learn">
+              <Art kind="learn" />
               <strong>{t.home.learn}</strong>
             </a>
-            <a className="o-mode peach" href={account ? '#/online/tables' : `#${loginPath('/online/tables')}`}>
-              <span className="o-emoji" aria-hidden="true">🥂</span>
+            <a className="o-mode" href={account ? '#/online/tables' : `#${loginPath('/online/tables')}`}>
+              <Art kind="friends" />
               <strong>{t.home.friends}</strong>
             </a>
           </nav>

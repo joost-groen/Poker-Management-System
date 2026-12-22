@@ -1,18 +1,13 @@
 import { useT } from '../i18n.ts';
-import { setPeriod, usePeriod, type Period } from '../period.ts';
+import { move } from '../line/travel.ts';
+import { setPeriod, usePeriod } from '../period.ts';
+import { Choice } from './Layout.tsx';
 
-/** All time | This month — one choice shared by Ranking and Stats. */
+/** All time | This month: one choice shared by Ranking and Stats. */
 export function PeriodSwitch() {
   const t = useT();
-  const period = usePeriod();
-  const options: [Period, string][] = [['all', t.ranking.allTime], ['month', t.ranking.thisMonth]];
   return (
-    <div className="segmented" role="group" aria-label={t.ranking.period}>
-      {options.map(([p, label]) => (
-        <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}>
-          {label}
-        </button>
-      ))}
-    </div>
+    <Choice label={t.ranking.period} value={usePeriod()} onChange={(p) => move(() => setPeriod(p))}
+      options={[['all', t.ranking.allTime], ['month', t.ranking.thisMonth]]} />
   );
 }

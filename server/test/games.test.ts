@@ -128,7 +128,7 @@ test('admin: log entries, removing players, date and archiving', async () => {
   g = games.removeFromGame(g.id, dana);
   assert.equal(g.players.length, 0);
 
-  g = games.setGameDate(g.id, '2025-12-31');
+  g = games.changeGame(g.id, { day: '2025-12-31' });
   assert.equal(g.startedAt.slice(0, 10), '2025-12-31');
   games.deleteGame(g.id);
   assert.throws(() => games.getGame(g.id), /not found/);

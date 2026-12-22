@@ -14,6 +14,7 @@ import { handsWithLeak, readBotHands, saveBotHand } from '../botHistory.ts';
 import { ActionBar, PreActions, usePreAction } from '../components/ActionBar.tsx';
 import { HistoryList } from '../components/HandReplay.tsx';
 import { CoachPanel, FeedbackLine, HandReview, LeakList, RevealList, type ReviewedFeedback } from '../components/CoachPanel.tsx';
+import { Art, LevelArt } from '../components/Art.tsx';
 import { OHeader, Sheet, SoundToggle } from '../components/Nav.tsx';
 import { PlayingCard } from '../components/PlayingCard.tsx';
 import { dealDelay, outcomeOf, TableFelt } from '../components/TableFelt.tsx';
@@ -138,7 +139,7 @@ function BotSetup({ mode, onStart }: { mode: BotMode; onStart: (s: Setup) => voi
             const r = stats.levels[l];
             return (
               <button key={l} type="button" className="o-level" aria-pressed={level === l} onClick={() => setLevel(l)}>
-                <span className="o-emoji" aria-hidden="true">{BOT_STYLE[l].avatars[0]}</span>
+                <LevelArt level={BOT_LEVELS.indexOf(l)} />
                 <span>
                   <strong>{t.bots.levels[l]}</strong>
                   {r && <small>{t.bots.record(r.hands, signedBb(r.netBb))}</small>}
@@ -169,19 +170,19 @@ function BotSetup({ mode, onStart }: { mode: BotMode; onStart: (s: Setup) => voi
 
       {mode === 'practice' && (
         <label className="o-switch">
-          <input type="checkbox" checked={prefs.handName} onChange={(e) => setPref('handName', e.target.checked)} />
+          <input type="checkbox" role="switch" className="switch" checked={prefs.handName} onChange={(e) => setPref('handName', e.target.checked)} />
           <strong>{t.bots.showHand}</strong>
         </label>
       )}
 
       {mode === 'learn' && (
         <nav className="o-modes" aria-label={t.learn.more}>
-          <a className="o-mode mint" href="#/online/chart">
-            <span className="o-emoji" aria-hidden="true">🗺️</span>
+          <a className="o-mode" href="#/online/chart">
+            <Art kind="chart" />
             <strong>{t.learn.chart}</strong>
           </a>
-          <a className="o-mode peach" href="#/online/drill">
-            <span className="o-emoji" aria-hidden="true">🎯</span>
+          <a className="o-mode" href="#/online/drill">
+            <Art kind="drill" />
             <strong>{t.learn.drill}</strong>
           </a>
         </nav>
@@ -355,10 +356,10 @@ function BotGame({ mode, setup, saved, onAgain, onExit }: { mode: BotMode; setup
 
   return (
     <main className="o-page bare">
-      <OHeader title={`${mode === 'learn' ? t.bots.learnTitle : t.bots.practiceTitle} · ${t.bots.levels[setup.level]}`} back="/online">
+      <OHeader title={t.bots.levels[setup.level]} back="/online">
         <SoundToggle />
         <button type="button" className="icon-btn" aria-label={t.history.title} title={t.history.title} onClick={() => setShowHistory(true)}><HistoryIcon /></button>
-        <button type="button" className="o-btn ghost small" onClick={() => setEnded(true)}>{t.bots.endSession}</button>
+        <button type="button" className="text-btn" onClick={() => setEnded(true)}>{t.bots.endSession}</button>
       </OHeader>
 
       <div className={`o-game${mode === 'practice' ? ' solo' : ''}`}>
@@ -429,7 +430,7 @@ function BotGame({ mode, setup, saved, onAgain, onExit }: { mode: BotMode; setup
       {ended && (
         <div className="o-sheet" role="dialog" aria-modal="true" aria-label={t.bots.summary}>
           <div>
-            <h2 style={{ fontSize: 22, fontWeight: 500 }}>{t.bots.summary}</h2>
+            <h2 className="s20">{t.bots.summary}</h2>
             <div className="o-hero">
               <span className="o-label">{t.bots.result}</span>
               <span className={`o-hero-value ${net > 0 ? 'o-pos' : net < 0 ? 'o-neg' : ''}`}>{net > 0 ? '+' : ''}{chips(net)}</span>
@@ -474,7 +475,7 @@ export function BotHistory({ leak }: { leak?: Leak }) {
 const botAvatar = (level: BotLevel, id: string) => BOT_STYLE[level].avatars[Number(id.replace('bot', ''))] ?? '🤖';
 
 const HistoryIcon = () => (
-  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" /><path d="M3.5 4v4h4" /><path d="M12 8v4l3 2" />
   </svg>
 );

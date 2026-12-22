@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HistoryHand, LiveTableView, TableDetail } from '../../../../shared/online.ts';
-import { BOT_LEVELS, BOT_STYLE, type BotLevel } from '../../../../shared/poker/bots.ts';
+import { BOT_LEVELS, type BotLevel } from '../../../../shared/poker/bots.ts';
 import type { Action } from '../../../../shared/poker/holdem.ts';
 import { describe, evaluate } from '../../../../shared/poker/evaluate.ts';
 import { FACE_AT, PACE } from '../../../../shared/poker/view.ts';
@@ -12,6 +12,7 @@ import { useTurnAlert, useWakeLock } from '../alerts.ts';
 import { ActionBar, PreActions, usePreAction } from '../components/ActionBar.tsx';
 import { ChatPanel, type ChatSend } from '../components/Chat.tsx';
 import { HistoryList } from '../components/HandReplay.tsx';
+import { LevelArt } from '../components/Art.tsx';
 import { ConfirmSheet, OError, OHeader, OLoading, Sheet, SoundToggle } from '../components/Nav.tsx';
 import { PlayingCard } from '../components/PlayingCard.tsx';
 import { dealDelay, outcomeOf, TableFelt, type SeatInfo } from '../components/TableFelt.tsx';
@@ -267,7 +268,7 @@ function LiveTable({ code, onClosed }: { code: string; onClosed: () => void }) {
                 <button type="button" className="o-btn block" disabled={busy || (seated >= view.maxSeats && !view.seats.some((x) => x?.account.bot))} onClick={() => post('join')}>{t.live.join(fmt(view.buyIn))}</button>
               )}
               {host && view.mode === 'fun' && !view.closing && seated < view.maxSeats && (
-                <button type="button" className="o-btn ghost" disabled={busy} onClick={() => setPanel('bots')}>🤖 {t.live.bots}</button>
+                <button type="button" className="o-btn ghost" disabled={busy} onClick={() => setPanel('bots')}>{t.live.bots}</button>
               )}
               {host && !view.started && (
                 <button type="button" className="o-btn block" disabled={busy || seated < 2} onClick={() => post('start')}>{t.live.start}<Arrow /></button>
@@ -344,7 +345,7 @@ function BotSheet({ free, busy, onClose, onFill }: { free: number; busy: boolean
       <div className="o-levels">
         {BOT_LEVELS.map((l) => (
           <button key={l} type="button" className="o-level" aria-pressed={level === l} onClick={() => setLevel(l)}>
-            <span className="o-emoji" aria-hidden="true">{BOT_STYLE[l].avatars[0]}</span>
+            <LevelArt level={BOT_LEVELS.indexOf(l)} />
             <strong>{t.bots.levels[l]}</strong>
           </button>
         ))}
@@ -366,17 +367,17 @@ function TurnTimer({ end }: { end: number }) {
 }
 
 const HistoryIcon = () => (
-  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" /><path d="M3.5 4v4h4" /><path d="M12 8v4l3 2" />
   </svg>
 );
 const ShareIcon = () => (
-  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M12 3v12" /><path d="m7.5 7.5 4.5-4.5 4.5 4.5" /><path d="M5 12v7.5h14V12" />
   </svg>
 );
 const ChatIcon = () => (
-  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z" />
   </svg>
 );
@@ -422,7 +423,7 @@ function TableResultView({ detail }: { detail: TableDetail }) {
             ) : (
               <ul className="o-list">
                 {r.transfers.map((x, i) => (
-                  <li key={i} className="o-item">
+                  <li key={i} className="o-item o-transfer">
                     <span className="grow title">{x.fromName}</span>
                     <span className="o-muted"><Arrow /></span>
                     <span className="grow title">{x.toName}</span>

@@ -5,12 +5,19 @@ import * as games from './games.ts';
 import { HttpError, date, int, name } from './http.ts';
 import * as players from './players.ts';
 import { stats } from './analytics.ts';
+import { setCorrectionPlayer, settings } from './settings.ts';
 import { playerDetail, ranking } from './stats.ts';
 
 export const api = Router();
 
 const MAX_CENTS = 100_000_00;
 const gameId = (req: Request) => int(req.params.id, 'id', 1);
+
+function flag(body: Record<string, unknown> | undefined, field: string): boolean | undefined {
+  const value = body?.[field];
+  if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, 'invalid', `Invalid ${field}`, { field });
+  return value;
+}
 
 // Session
 
@@ -53,11 +60,7 @@ api.get('/games', (_req, res) => {
 api.post('/games', (req, res) => {
   const buyIn = int(req.body?.buyIn, 'buy-in', 1, MAX_CENTS);
   const ids = Array.isArray(req.body?.playerIds) ? req.body.playerIds.map((v: unknown) => int(v, 'player', 1)) : [];
-  const allowProfitCashouts = req.body?.allowProfitCashouts;
-  if (allowProfitCashouts !== undefined && typeof allowProfitCashouts !== 'boolean') {
-    throw new HttpError(400, 'invalid', 'Invalid allowProfitCashouts', { field: 'allowProfitCashouts' });
-  }
-  res.status(201).json(games.createGame(buyIn, ids, allowProfitCashouts));
+  res.status(201).json(games.createGame(buyIn, ids, flag(req.body, 'allowProfitCashouts'), flag(req.body, 'allowChipCorrection')));
 });
 
 api.get('/games/:id', (req, res) => {
@@ -81,7 +84,7 @@ api.post('/games/:id/close', (req, res) => {
   if (!Array.isArray(list)) throw new HttpError(400, 'stacks_incomplete', 'Missing stacks');
   const stacks = new Map<number, number>();
   for (const s of list) stacks.set(int(s?.playerId, 'player', 1), int(s?.stack, 'stack', 0, MAX_CENTS));
-  res.json(games.closeGame(gameId(req), stacks));
+  res.json(games.closeGame(gameId(req), stacks, flag(req.body, 'correct')));
 });
 
 // Games: admin
@@ -96,7 +99,11 @@ api.delete('/games/:id', requireAdmin, (req, res) => {
 });
 
 api.patch('/games/:id', requireAdmin, (req, res) => {
-  res.json(games.setGameDate(gameId(req), date(req.body?.date)));
+  res.json(games.changeGame(gameId(req), {
+    day: req.body?.date === undefined ? undefined : date(req.body.date),
+    correctionGame: flag(req.body, 'correctionGame'),
+    allowChipCorrection: flag(req.body, 'allowChipCorrection'),
+  }));
 });
 
 // Readable by everyone (TV mode's feed and chart); changing it stays admin-only.
@@ -110,6 +117,18 @@ api.delete('/games/:id/log/:eventId', requireAdmin, (req, res) => {
 
 api.delete('/games/:id/players/:playerId', requireAdmin, (req, res) => {
   res.json(games.removeFromGame(gameId(req), int(req.params.playerId, 'player', 1)));
+});
+
+// Settings: admin
+
+api.get('/settings', requireAdmin, (_req, res) => {
+  res.json(settings());
+});
+
+api.patch('/settings', requireAdmin, (req, res) => {
+  const id = req.body?.correctionPlayerId;
+  if (id !== undefined) setCorrectionPlayer(id === null ? null : int(id, 'player', 1));
+  res.json(settings());
 });
 
 // Ranking and stats. `from` (ISO timestamp) limits both to games started since then; the client sends the start of

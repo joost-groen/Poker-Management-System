@@ -1,12 +1,16 @@
 import type { Game, GameEvent, GamePlayer, GameStatus, GameSummary, LogEvent } from '../../shared/types.ts';
 import { db, tx } from './db.ts';
 import { HttpError } from './http.ts';
+import { correctionPlayer } from './settings.ts';
 import { settle } from './settle.ts';
 
 interface GameRow {
   id: number;
   buy_in: number;
   allow_profit_cashouts: number;
+  allow_chip_correction: number;
+  correction: number;
+  is_correction: number;
   status: GameStatus;
   started_at: string;
   closed_at: string | null;
@@ -61,54 +65,106 @@ function line(g: GameRow, r: LineRow): GamePlayer {
   return { ...r, debt, result };
 }
 
+/** In closed games the group's correction account is not a player: its result is what the count was off by. */
+function splitCorrection(g: GameRow, lines: GamePlayer[]) {
+  const account = g.status === 'closed' ? correctionPlayer() : null;
+  return {
+    players: account === null ? lines : lines.filter((p) => p.playerId !== account),
+    correction: g.correction + (lines.find((p) => p.playerId === account)?.result ?? 0),
+  };
+}
+
 export function getGame(id: number): Game {
   const g = row(id);
-  const players = (linesStmt.all(id) as unknown as LineRow[]).map((r) => line(g, r));
+  const { players, correction } = splitCorrection(g, (linesStmt.all(id) as unknown as LineRow[]).map((r) => line(g, r)));
   const totalIn = players.reduce((s, p) => s + p.buyins, 0) * g.buy_in;
   const totalOut = players.reduce((s, p) => s + p.cashouts, 0) * g.buy_in;
   const firstAt = (firstEventStmt.get(id) as { firstAt: string | null }).firstAt;
   const minutes = g.closed_at && firstAt ? Math.max(0, Math.round((Date.parse(g.closed_at) - Date.parse(firstAt)) / 60_000)) : null;
   const transfers =
     g.status === 'closed'
-      ? settle(players.map((p) => ({ id: p.playerId, name: p.name, balance: p.result ?? 0 })))
+      ? settle([
+          ...players.map((p) => ({ id: p.playerId, name: p.name, balance: p.result ?? 0 })),
+          { id: 0, name: 'Correction', balance: correction },
+        ])
       : [];
   return {
     id: g.id,
     buyIn: g.buy_in,
     allowProfitCashouts: g.allow_profit_cashouts === 1,
+    allowChipCorrection: g.allow_chip_correction === 1,
+    correctionGame: g.is_correction === 1,
     status: g.status,
     startedAt: g.started_at,
     closedAt: g.closed_at,
     firstAt,
     minutes,
     players,
+    correction,
     totals: { in: totalIn, out: totalOut, onTable: totalIn - totalOut },
     transfers,
     lastEvent: g.status === 'live' ? ((lastEventStmt.get(id) as GameEvent | undefined) ?? null) : null,
   };
 }
 
+interface SummaryRow {
+  id: number;
+  buyIn: number;
+  status: GameStatus;
+  startedAt: string;
+  closedAt: string | null;
+  isCorrection: number;
+  playerId: number;
+  name: string;
+  finalStack: number | null;
+  buyins: number;
+  cashouts: number;
+  firstAt: string | null;
+}
+
+const summaryStmt = db.prepare(`
+  SELECT g.id, g.buy_in AS buyIn, g.status, g.started_at AS startedAt, g.closed_at AS closedAt, g.is_correction AS isCorrection,
+         gp.player_id AS playerId, p.name, gp.final_stack AS finalStack,
+         COUNT(CASE WHEN e.type = 'buyin' THEN 1 END) AS buyins,
+         COUNT(CASE WHEN e.type = 'cashout' THEN 1 END) AS cashouts,
+         MIN(e.created_at) AS firstAt
+  FROM games g
+  JOIN game_players gp ON gp.game_id = g.id
+  JOIN players p ON p.id = gp.player_id
+  LEFT JOIN events e ON e.game_id = g.id AND e.player_id = gp.player_id
+  GROUP BY g.id, gp.player_id
+  ORDER BY g.status = 'live' DESC, g.started_at DESC, g.id DESC, p.name COLLATE NOCASE`);
+
+/** Live games first, then newest first. One query for all of them: clients poll this list. */
 export function listGames(): GameSummary[] {
-  const ids = db.prepare('SELECT id FROM games ORDER BY status = \'live\' DESC, started_at DESC').all() as { id: number }[];
-  return ids.map(({ id }) => {
-    const g = getGame(id);
-    const top = g.players.reduce<GamePlayer | null>(
-      (best, p) => (p.result !== null && (best === null || p.result > (best.result ?? 0)) ? p : best),
-      null,
-    );
-    return {
-      id: g.id,
-      buyIn: g.buyIn,
-      status: g.status,
-      startedAt: g.startedAt,
-      playerCount: g.players.length,
-      buyins: g.players.reduce((s, p) => s + p.buyins, 0),
-      onTable: g.totals.onTable,
-      topName: top && top.result! > 0 ? top.name : null,
-      topResult: top && top.result! > 0 ? top.result : null,
-      minutes: g.minutes,
-    };
-  });
+  const account = correctionPlayer();
+  const list: GameSummary[] = [];
+  const first = new Map<number, string>();
+  for (const r of summaryStmt.iterate() as Iterable<unknown> as Iterable<SummaryRow>) {
+    let g = list.at(-1);
+    if (g?.id !== r.id) {
+      g = {
+        id: r.id, buyIn: r.buyIn, status: r.status, startedAt: r.startedAt, playerCount: 0, buyins: 0, onTable: 0,
+        topName: null, topResult: null, minutes: null, correctionGame: r.isCorrection === 1, lines: [],
+      };
+      list.push(g);
+    }
+    if (r.firstAt && r.firstAt < (first.get(r.id) ?? '~')) first.set(r.id, r.firstAt);
+    const from = first.get(r.id);
+    if (r.closedAt && from) g.minutes = Math.max(0, Math.round((Date.parse(r.closedAt) - Date.parse(from)) / 60_000));
+    const closed = r.status === 'closed';
+    if (closed && r.playerId === account) continue;
+    const debt = (r.buyins - r.cashouts) * r.buyIn;
+    g.playerCount++;
+    g.buyins += r.buyins;
+    g.onTable += debt;
+    g.lines.push(closed && r.finalStack !== null ? r.finalStack - debt : debt);
+    if (closed && r.finalStack !== null && r.finalStack - debt > (g.topResult ?? 0)) {
+      g.topName = r.name;
+      g.topResult = r.finalStack - debt;
+    }
+  }
+  return list;
 }
 
 /** Only active (not archived) players can join games. */
@@ -117,13 +173,13 @@ function assertPlayers(ids: number[]) {
   if (found.n !== ids.length) throw new HttpError(400, 'unknown_player', 'Unknown player');
 }
 
-export function createGame(buyIn: number, playerIds: number[], allowProfitCashouts = false): Game {
+export function createGame(buyIn: number, playerIds: number[], allowProfitCashouts = false, allowChipCorrection = false): Game {
   const ids = [...new Set(playerIds)];
   if (ids.length < 2) throw new HttpError(400, 'min_players', 'Pick at least 2 players');
   assertPlayers(ids);
   const id = tx(() => {
-    const insert = db.prepare('INSERT INTO games (buy_in, allow_profit_cashouts) VALUES (?, ?)');
-    const gameId = Number(insert.run(buyIn, Number(allowProfitCashouts)).lastInsertRowid);
+    const insert = db.prepare('INSERT INTO games (buy_in, allow_profit_cashouts, allow_chip_correction) VALUES (?, ?, ?)');
+    const gameId = Number(insert.run(buyIn, Number(allowProfitCashouts), Number(allowChipCorrection)).lastInsertRowid);
     const join = db.prepare('INSERT INTO game_players (game_id, player_id) VALUES (?, ?)');
     for (const pid of ids) {
       join.run(gameId, pid);
@@ -192,14 +248,16 @@ export function undo(id: number): Game {
   });
 }
 
-export function closeGame(id: number, stacks: Map<number, number>): Game {
+/** `correct`: the client has seen that the count is off and books the difference as the game's correction. */
+export function closeGame(id: number, stacks: Map<number, number>, correct = false): Game {
   liveRow(id);
   const g = getGame(id);
   if (stacks.size !== g.players.length || g.players.some((p) => !stacks.has(p.playerId))) {
     throw new HttpError(400, 'stacks_incomplete', 'Enter a final stack for every player');
   }
   const counted = [...stacks.values()].reduce((s, v) => s + v, 0);
-  if (counted !== g.totals.onTable) {
+  const off = counted - g.totals.onTable;
+  if (off !== 0 && !(correct && g.allowChipCorrection)) {
     throw new HttpError(409, 'stacks_mismatch', `Stacks add up to ${counted / 100}, table holds ${g.totals.onTable / 100}`, {
       counted,
       onTable: g.totals.onTable,
@@ -208,7 +266,7 @@ export function closeGame(id: number, stacks: Map<number, number>): Game {
   tx(() => {
     const set = db.prepare('UPDATE game_players SET final_stack = ? WHERE game_id = ? AND player_id = ?');
     for (const [pid, stack] of stacks) set.run(stack, id, pid);
-    db.prepare(`UPDATE games SET status = 'closed', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`).run(id);
+    db.prepare(`UPDATE games SET status = 'closed', correction = ?, closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`).run(0 - off, id);
   });
   return getGame(id);
 }
@@ -220,7 +278,7 @@ export function reopenGame(id: number): Game {
   if (g.status !== 'closed') throw new HttpError(409, 'game_live', 'Game is already live');
   tx(() => {
     db.prepare('UPDATE game_players SET final_stack = NULL WHERE game_id = ?').run(id);
-    db.prepare(`UPDATE games SET status = 'live', closed_at = NULL WHERE id = ?`).run(id);
+    db.prepare(`UPDATE games SET status = 'live', correction = 0, closed_at = NULL WHERE id = ?`).run(id);
   });
   return getGame(id);
 }
@@ -230,10 +288,20 @@ export function deleteGame(id: number) {
   db.prepare('DELETE FROM games WHERE id = ?').run(id);
 }
 
-/** Moves the game to another day, keeping its time of day. */
-export function setGameDate(id: number, day: string): Game {
+export interface GameChanges {
+  /** Moves the game to another day, keeping its time of day. */
+  day?: string;
+  correctionGame?: boolean;
+  allowChipCorrection?: boolean;
+}
+
+export function changeGame(id: number, { day, correctionGame, allowChipCorrection }: GameChanges): Game {
   const g = row(id);
-  db.prepare('UPDATE games SET started_at = ? WHERE id = ?').run(day + g.started_at.slice(10), id);
+  tx(() => {
+    if (day !== undefined) db.prepare('UPDATE games SET started_at = ? WHERE id = ?').run(day + g.started_at.slice(10), id);
+    if (correctionGame !== undefined) db.prepare('UPDATE games SET is_correction = ? WHERE id = ?').run(Number(correctionGame), id);
+    if (allowChipCorrection !== undefined) db.prepare('UPDATE games SET allow_chip_correction = ? WHERE id = ?').run(Number(allowChipCorrection), id);
+  });
   return getGame(id);
 }
 

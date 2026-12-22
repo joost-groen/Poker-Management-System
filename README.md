@@ -8,19 +8,23 @@ Mobile-first bookkeeping for home poker games: buy-ins, rebuys, cash-outs, end-o
 - **Rebuy**: when your stack is below `x`, buy in again for `x`. Your debt grows by `x` (2x, 3x, …).
 - **Cash out** by returning one buy-in in chips. By default, cash-outs stop when your debt reaches €0. Select **Allow cashing out winnings** when creating a game to keep cashing out while at least one buy-in remains on the table. Negative debt counts as credit at settlement. For example, a final stack of €10 and debt of −€20 give a result of +€30.
 - **Settle**: count every final stack. They must add up to what is on the table (buy-ins − cash-outs). Result = final stack − debt; the app lists the fewest payments that square everyone.
-- **Ranking**: sum of results over all closed games, filterable per year.
+- **Chip correction**: people miscount. Select **Allow chip correction** when creating a game and it can be closed even when the stacks don't add up; the difference is booked as a correction of its own, never on a player. Admins can switch the option on or off for a running game.
+- **Correction games**: an admin can flag a game (on its page, under Admin) that only exists to put money right afterwards. Its results count in net, ranking and balances, but not in games played, attendance, length, pots, averages, records or streaks.
+- **Ranking**: sum of results over all closed games, for all time or this month.
 - **Player page**: stats plus a balance chart: the running total of a player's results, one point per closed game. Drag across it (or use the arrow keys) to see the date, result and balance of each game.
 
 ## Roles and languages
 
 - **Group** (`APP_PIN`): everything needed on a game night — players, games, rebuys, cash-outs, undo, settling.
-- **Admin** (`ADMIN_PIN`, unlocked under Settings): rename, delete and restore players; change a game's date, delete single log entries or remove players from a live game, reopen and delete games. Players who have played are archived instead of deleted, so past games still add up. Admin mode ends when the app is closed. Wrong codes are rate-limited (10 per 15 minutes per IP).
+- **Admin** (`ADMIN_PIN`, unlocked under Settings): rename, delete and restore players; flag correction games and pick the **correction account** (see below); change a game's date, delete single log entries or remove players from a live game, reopen and delete games. Players who have played are archived instead of deleted, so past games still add up. Admin mode ends when the app is closed. Wrong codes are rate-limited (10 per 15 minutes per IP).
+- **Correction account**: groups that used an extra player ("Bot") for miscounts before chip corrections existed pick that player under Settings → Admin. Its share of every closed game is then shown as a correction, and it disappears from ranking, attendance, player counts and records. Nothing stored is changed: choosing **None** brings everything back.
+- **Theme**: dark or light, as the device is set.
 - **Desktop and TV**: from 1024 px wide the app switches to a sidebar layout with wider, two-column screens. **TV mode** (`#/tv`, in the sidebar or the game's header) is a full-screen view of the current game for a TV or second screen: debts, total on the table, recent actions, a chart of chips on the table over time and the all-time top 5. It refreshes by itself, keeps the screen awake and hides the cursor. `#/tv/<id>` pins one game.
 - **Language**: English and German (Settings), defaulting to the device language. Server errors carry a `code` that the app translates; all texts live in [web/src/i18n.ts](web/src/i18n.ts).
 
 ## Play: online poker
 
-A separate section (**Play** in the tab bar, `#/online`) for No-Limit Texas Hold'em. It has its own look, navigation, accounts, database file and stats, and never reads or writes Poker Bank's games, players or ranking.
+A separate section (**Play** in the tab bar, `#/online`) for No-Limit Texas Hold'em. It has its own navigation, accounts, database file and stats, and never reads or writes Poker Bank's games, players or ranking.
 
 - **Practice**: play against bots, with 2 to 6 players at the table and stacks of 50, 100 or 200 big blinds. You only get the game, no hints. There are four levels: **Beginner** (loose and passive), **Casual** (plays like a beginner before the flop, so most hands see a flop with several players, then like a Regular from the flop on), **Regular** (solid, tight-aggressive) and **Shark** (plays by position, sizes bets by equity, semi-bluffs and bluffs). Bot games run entirely in the browser; their record (hands and result in big blinds per level) is stored on the device only.
 - **Learn**: the same games, plus a coach. On every decision it shows:
@@ -94,7 +98,7 @@ docker compose cp poker-bank:/data/backups ./backups
 
 Admins can also download everything at once: **Settings → Admin → Download backup** in Poker Bank, or the same button on Play's **Admin** page (`GET /api/admin/backup`, admin PIN or a Play admin account). It is one `.tar.gz` with consistent copies of `poker.db` and `online.db` taken at the same moment, a `manifest.json` (sizes, SHA-256 checksums, counts) and `RESTORE.txt`. To restore: stop the app, put both files into `/data` (removing any `-wal`/`-shm` files next to them) and start it again.
 
-**Upgrading an existing server**. Download a fresh backup before updating and keep the existing `poker-data` volume. On startup, Poker Bank adds the `allow_profit_cashouts` column to `games` if missing. It defaults to off for existing games and older clients. No manual data conversion is needed. Play uses a separate `online.db` and creates it on first start if missing.
+**Upgrading an existing server**. Download a fresh backup before updating and keep the existing `poker-data` volume. On the first start after an update that extends the database, Poker Bank first writes a copy to `/data/backups/poker-before-update-<time>.db` (kept, not pruned) and then only adds what is missing: columns `allow_profit_cashouts`, `allow_chip_correction`, `correction` and `is_correction` on `games`, and a `settings` table. Everything defaults to off, existing rows are not touched, no manual conversion is needed, and the previous version still runs on the updated file. Play uses a separate `online.db` and creates it on first start if missing.
 
 | Env | Default | |
 | --- | --- | --- |
@@ -121,16 +125,17 @@ All amounts are integer cents. Types: [shared/types.ts](shared/types.ts). Errors
 | GET | `/api/players/:id` | – |
 | PATCH / DELETE 🔒 | `/api/players/:id` | `{ name }` / – → `{ deleted, archived }` |
 | POST 🔒 | `/api/players/:id/restore` | – |
-| GET / POST | `/api/games` | `{ buyIn, playerIds[], allowProfitCashouts?: boolean }` (defaults to false) |
+| GET / POST | `/api/games` | `{ buyIn, playerIds[], allowProfitCashouts?, allowChipCorrection? }` (both default to false) |
 | GET | `/api/games/:id` | – |
-| PATCH / DELETE 🔒 | `/api/games/:id` | `{ date: "YYYY-MM-DD" }` / – |
+| PATCH / DELETE 🔒 | `/api/games/:id` | `{ date?: "YYYY-MM-DD", correctionGame?, allowChipCorrection? }` / – |
 | POST | `/api/games/:id/rebuy` · `/cashout` · `/join` | `{ playerId }` |
 | POST | `/api/games/:id/undo` | – (last rebuy / cash-out / late join) |
-| POST | `/api/games/:id/close` | `{ stacks: [{ playerId, stack }] }` |
+| POST | `/api/games/:id/close` | `{ stacks: [{ playerId, stack }], correct?: true }` (`correct` books a difference, if the game allows it) |
 | POST 🔒 | `/api/games/:id/reopen` | – |
 | GET | `/api/games/:id/log` | – → every entry of the game |
 | DELETE 🔒 | `/api/games/:id/log/:entryId` · `/api/games/:id/players/:playerId` | – |
-| GET | `/api/ranking?year=2026` | – |
+| GET | `/api/ranking` · `/api/stats` | – (`?from=<ISO date>` limits both to games since then) |
+| GET / PATCH 🔒 | `/api/settings` | – / `{ correctionPlayerId: number \| null }` |
 
 Online section, under `/api/online` (types: [shared/online.ts](shared/online.ts); amounts are cents at cash tables, chips at fun tables). Everything except register and login needs `X-Online-Session: <token>`.
 
@@ -172,6 +177,7 @@ server/src/online  Online poker: accounts, live tables, stream, stats (own onlin
 shared             API types used by server and clients
 shared/poker       Hold'em engine shared by server and browser: evaluator, betting rules, equity, bots, coach
 web/src            React client (pages/, components/Info.tsx for the "i" tooltips)
+web/src/line       The drawings: engine.ts moves the lines, shapes.ts turns numbers into them, theme.ts has the colours
 web/src/online     The Play section, loaded on first visit
 ios          Capacitor iOS project (generated; web assets copied in by `cap sync`)
 ```

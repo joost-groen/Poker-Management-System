@@ -30,7 +30,7 @@ export function CoachPanel({ advice, format, betting }: { advice: Advice; format
 
   return (
     <section className="o-coach" aria-live="polite">
-      <h2>🎓 {t.coach.title}</h2>
+      <h2>{t.coach.title}</h2>
       <div className="o-coach-grid">
         <div className="o-tile">
           <span>{t.coach.winChance}<Info label={t.coach.aboutEquity}>{t.coach.infoEquity}</Info></span>
@@ -133,7 +133,6 @@ export function LeakList({ leaks, onPick }: { leaks: Partial<Record<keyof Online
             <button type="button" className="o-item" onClick={() => onPick(leak as Leak)}>
               <span className="grow">
                 {t.coach.leaks[leak as keyof OnlineDict['coach']['leaks']]}
-                <span className="o-muted o-small" style={{ display: 'block' }}>{t.profile.showHands}</span>
               </span>
               <span className="o-num o-muted">×{n}</span>
             </button>
@@ -164,7 +163,7 @@ export function RevealList({ hands, board, showdown, format }: { hands: Revealed
   const t = useOT();
   return (
     <section className="o-coach" aria-live="polite">
-      <h2>🔍 {t.reveal.title}</h2>
+      <h2>{t.reveal.title}</h2>
       <ul className="o-list o-history">
         {hands.map((h) => {
           const made = board.length >= 3 ? handName(t, describe(evaluate([...h.cards, ...board]))) : null;

@@ -78,12 +78,14 @@ export function getPin() {
 }
 
 export function setServer(value: string) {
+  if (normalize(value) !== server) forget();
   server = normalize(value);
   reached = false;
   write(SERVER_KEY, server);
 }
 
 export function setPin(value: string) {
+  if (value !== pin) forget();
   pin = value;
   write(PIN_KEY, value);
 }
@@ -112,6 +114,7 @@ export function notifyAdminChange() {
 }
 
 function setAdminPin(value: string) {
+  forget();
   adminPin = value;
   write(ADMIN_KEY, value, true);
   adminListeners.forEach((fn) => fn());
@@ -201,6 +204,31 @@ async function request<T>(path: string, method: string, body: unknown, token: st
     throw new ApiError(res.status, err?.code ?? 'server_error', err?.error ?? res.statusText, err?.params);
   }
   return data as T;
+}
+
+// What the server said last, per path. A page that was open before shows it at once and asks again (see useApi).
+const cache = new Map<string, { json: string; data: unknown }>();
+
+function forget() {
+  cache.clear();
+}
+
+export function cached<T>(path: string): T | null {
+  return (cache.get(path)?.data as T | undefined) ?? null;
+}
+
+/** Stores an answer. Unchanged data keeps its identity, so polling does not redraw anything. */
+export function remember<T>(path: string, data: T): T {
+  const json = JSON.stringify(data);
+  const old = cache.get(path);
+  if (old?.json === json) return old.data as T;
+  cache.set(path, { json, data });
+  return data;
+}
+
+/** Fetches ahead, e.g. while a finger is still on the link. */
+export function prefetch(path: string) {
+  if (!cache.has(path)) api(path).then((data) => remember(path, data), () => {});
 }
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {

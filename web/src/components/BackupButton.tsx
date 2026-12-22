@@ -21,11 +21,11 @@ export function BackupButton({ className }: { className: string }) {
   };
   return (
     <div className="backup">
-      <div className="row gap" style={{ alignItems: 'center' }}>
+      <div className="line">
         <button type="button" className={className} disabled={busy} onClick={run}>{busy ? t.common.loading : t.settings.backup}</button>
         <Info label={t.settings.aboutBackup}>{t.settings.infoBackup}</Info>
       </div>
-      {error && <p className="error" role="alert" style={{ marginTop: 8 }}>{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }

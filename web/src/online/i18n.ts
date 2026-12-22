@@ -239,7 +239,6 @@ const en = {
     noTables: 'No cash tables yet',
     chart: 'Result over time',
     leaks: 'Your leaks in Learn mode',
-    showHands: 'Show hands',
     noLeaks: 'No leaks found yet',
   },
   coach: {
@@ -680,7 +679,6 @@ const de: OnlineDict = {
     noTables: 'Noch keine Echtgeld-Tische',
     chart: 'Ergebnis im Verlauf',
     leaks: 'Deine Schwächen im Lernmodus',
-    showHands: 'Hände ansehen',
     noLeaks: 'Noch keine Schwächen gefunden',
   },
   coach: {

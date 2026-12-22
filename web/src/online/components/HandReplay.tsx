@@ -54,7 +54,7 @@ export function HandReplay({ record, viewerId, maxSeats, avatars, format, onClos
     <div className="o-sheet" role="dialog" aria-modal="true" aria-label={t.history.replay}>
       <div className="o-replay">
         <div className="o-row o-between">
-          <h2 style={{ fontSize: 18, fontWeight: 500 }}>{t.history.handNo(record.handNo)} · {t.table.streets[view.street]}</h2>
+          <h2 className="s20">{t.history.handNo(record.handNo)} · {t.table.streets[view.street]}</h2>
           <button type="button" className="o-btn ghost small" onClick={onClose}>{t.common.close}</button>
         </div>
         <TableFelt maxSeats={maxSeats} seats={seats} hand={view} youSeat={youSeat} format={format} />
