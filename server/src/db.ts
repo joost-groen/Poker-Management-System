@@ -1,11 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const file = process.env.DB_FILE ?? 'data/poker.db';
 if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
 
 export const db = new DatabaseSync(file);
+
+/** Taken before anything is created: false for a database this start is about to set up from scratch. */
+const existing = file !== ':memory:' && Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'games'").get());
 
 const now = `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
@@ -46,15 +49,41 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS events_game ON events (game_id, player_id);
 `);
 
-// Migrations for databases created by earlier versions.
-const playerColumns = (db.prepare('PRAGMA table_info(players)').all() as { name: string }[]).map((c) => c.name);
-if (!playerColumns.includes('archived')) {
-  db.exec('ALTER TABLE players ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+// Migrations for databases created by earlier versions. They only ever add: no existing row is rewritten, and an
+// older version of the app still runs on the result.
+const ADDED: [table: string, column: string, definition: string][] = [
+  ['players', 'archived', 'INTEGER NOT NULL DEFAULT 0'],
+  // Existing games and clients that omit the option keep the original cash-out limit.
+  ['games', 'allow_profit_cashouts', 'INTEGER NOT NULL DEFAULT 0 CHECK (allow_profit_cashouts IN (0, 1))'],
+  // The game may close although the counted chips do not add up.
+  ['games', 'allow_chip_correction', 'INTEGER NOT NULL DEFAULT 0 CHECK (allow_chip_correction IN (0, 1))'],
+  // What the count was off by, in cents, as the result of the correction: the players' results plus this are 0.
+  ['games', 'correction', 'INTEGER NOT NULL DEFAULT 0'],
+  // Flagged by an admin: the money counts, the evening does not.
+  ['games', 'is_correction', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_correction IN (0, 1))'],
+];
+const missing = ADDED.filter(([table, column]) => !db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(table, column));
+
+if (missing.length > 0) {
+  if (existing) copyBeforeUpdate();
+  tx(() => {
+    for (const [table, column, definition] of missing) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  });
 }
 
-// Existing games and clients that omit the option keep the original cash-out limit.
-if (!db.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'allow_profit_cashouts'").get()) {
-  db.exec('ALTER TABLE games ADD COLUMN allow_profit_cashouts INTEGER NOT NULL DEFAULT 0 CHECK (allow_profit_cashouts IN (0, 1))');
+db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+
+/** The file as the previous version left it. Its name keeps it out of the daily clean-up. */
+function copyBeforeUpdate() {
+  const dir = process.env.BACKUP_DIR ?? join(dirname(file), 'backups');
+  const copy = join(dir, `poker-before-update-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.db`);
+  try {
+    mkdirSync(dir, { recursive: true });
+    db.prepare('VACUUM INTO ?').run(copy);
+    console.log(`Updating the database. Copy of the previous state: ${copy}`);
+  } catch (err) {
+    console.error('Could not copy the database before updating it', err);
+  }
 }
 
 export function tx<T>(fn: () => T): T {

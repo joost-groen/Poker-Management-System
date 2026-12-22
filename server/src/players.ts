@@ -1,6 +1,7 @@
 import type { Player } from '../../shared/types.ts';
 import { db } from './db.ts';
 import { HttpError } from './http.ts';
+import { correctionPlayer, setCorrectionPlayer } from './settings.ts';
 
 interface PlayerRow {
   id: number;
@@ -10,9 +11,16 @@ interface PlayerRow {
 
 const toPlayer = (r: PlayerRow): Player => (r.archived ? { id: r.id, name: r.name, archived: true } : { id: r.id, name: r.name });
 
-export function listPlayers(includeArchived: boolean): Player[] {
-  const rows = db.prepare(`SELECT id, name, archived FROM players ${includeArchived ? '' : 'WHERE archived = 0'} ORDER BY name COLLATE NOCASE`).all() as unknown as PlayerRow[];
-  return rows.map(toPlayer);
+/** Who can join a game: without archived players and without the correction account. Admins may ask for everyone. */
+export function listPlayers(everyone: boolean): Player[] {
+  const rows = db.prepare(`
+    SELECT p.id, p.name, p.archived, COUNT(g.id) AS games
+    FROM players p
+    LEFT JOIN game_players gp ON gp.player_id = p.id
+    LEFT JOIN games g ON g.id = gp.game_id AND g.status = 'closed' AND g.is_correction = 0
+    GROUP BY p.id ORDER BY p.name COLLATE NOCASE`).all() as unknown as (PlayerRow & { games: number })[];
+  const account = correctionPlayer();
+  return rows.filter((r) => everyone || (!r.archived && r.id !== account)).map((r) => ({ ...toPlayer(r), played: r.games }));
 }
 
 function get(id: number): PlayerRow {
@@ -55,6 +63,7 @@ export function deletePlayer(id: number): { deleted: boolean; archived: boolean 
     db.prepare('UPDATE players SET archived = 1 WHERE id = ?').run(id);
     return { deleted: false, archived: true };
   }
+  if (correctionPlayer() === id) setCorrectionPlayer(null);
   db.prepare('DELETE FROM players WHERE id = ?').run(id);
   return { deleted: true, archived: false };
 }

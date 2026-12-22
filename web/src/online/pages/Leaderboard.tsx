@@ -39,7 +39,7 @@ export function Leaderboard() {
                     <span className="o-avatar">{r.avatar}</span>
                     <span className="grow">
                       <span className="title">{r.username}{r.accountId === account?.id ? ` · ${t.common.you}` : ''}</span>
-                      <span className="o-muted o-small">{r.tables} {t.common.tables} · {r.hands} {t.common.hands} · {t.stats.vpip} {percent(r.vpip)} · {t.stats.pfr} {percent(r.pfr)}</span>
+                      <span className="o-muted o-small">{r.tables} {t.common.tables} · {r.hands} {t.common.hands}<span className="o-wide"> · {t.stats.vpip} {percent(r.vpip)} · {t.stats.pfr} {percent(r.pfr)}</span></span>
                     </span>
                     <span className={`o-num ${{ pos: 'o-pos', neg: 'o-neg', '': '' }[tone(value)]}`}>{signed(value)}</span>
                   </a>

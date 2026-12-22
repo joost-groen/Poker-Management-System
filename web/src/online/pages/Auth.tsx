@@ -76,7 +76,7 @@ export function Auth({ next }: { next: string }) {
             </span>
             <input id="o-code" className="o-input" type="password" autoComplete="off" autoCapitalize="off" autoCorrect="off" value={code} onChange={(e) => setCode(e.target.value)} />
             <label className="o-switch">
-              <input type="checkbox" checked={asAdmin} onChange={(e) => setAsAdmin(e.target.checked)} />
+              <input type="checkbox" role="switch" className="switch" checked={asAdmin} onChange={(e) => setAsAdmin(e.target.checked)} />
               <strong>{t.auth.asAdmin}</strong>
             </label>
             <span className="o-label">{t.auth.avatar}</span>

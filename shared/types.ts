@@ -5,6 +5,8 @@ export type GameStatus = 'live' | 'closed';
 export interface Player {
   id: number;
   name: string;
+  /** Closed games played, for sorting regulars first. */
+  played?: number;
   /** Hidden from lists, new games and the ranking; past games keep them. Only admins see these. */
   archived?: boolean;
 }
@@ -46,6 +48,10 @@ export interface Game {
   id: number;
   buyIn: number;
   allowProfitCashouts: boolean;
+  /** The game may close although the counted chips do not add up. */
+  allowChipCorrection: boolean;
+  /** Money that counts, an evening that does not: left out of games played, lengths, pots and records. */
+  correctionGame: boolean;
   status: GameStatus;
   startedAt: string;
   closedAt: string | null;
@@ -54,6 +60,8 @@ export interface Game {
   /** First buy-in to close; null while live. */
   minutes: number | null;
   players: GamePlayer[];
+  /** What the chip count was off by, as a result: the players' results plus this are 0. Settled as player 0. */
+  correction: number;
   totals: { in: number; out: number; onTable: number };
   transfers: Transfer[];
   /** Most recent undoable event (not the opening buy-ins). */
@@ -71,6 +79,9 @@ export interface GameSummary {
   topName: string | null;
   topResult: number | null;
   minutes: number | null;
+  correctionGame: boolean;
+  /** Per player in the order of `Game.players`: the result of a closed game, the debt in a live one. */
+  lines: number[];
 }
 
 export interface RankingRow {
@@ -99,6 +110,8 @@ export interface PlayerGame {
   place: number;
   /** Players in that game. */
   field: number;
+  /** Set on correction games. */
+  correction?: true;
 }
 
 export interface PlayerDetail extends Player {
@@ -117,6 +130,8 @@ export interface StatsGame {
   pot: number;
   /** First entry to close; null when unknown or implausibly long (left open for over a day). */
   minutes: number | null;
+  /** Σ positive results. */
+  won: number;
 }
 
 export type RecordKind =
@@ -155,6 +170,26 @@ export interface StatsOverview {
   /** Running balance per group game (index 0 = before the first game) of the top players by net. */
   race: { playerId: number; name: string; balance: number[] }[];
   records: StatsRecord[];
+  /** Every active player with money in the period, best first. Game numbers are positions in `games`, from 1. */
+  people: StatsPerson[];
+  /** What chip counts were off by in total; positive = chips that nobody could account for. */
+  chipCorrections: number;
+}
+
+export interface StatsPerson {
+  playerId: number;
+  name: string;
+  net: number;
+  /** One entry per game played, oldest first. */
+  results: [game: number, result: number][];
+  /** Money from correction games, booked on the last game before them. */
+  corrections: [game: number, result: number][];
+}
+
+/** Admin settings of the group. */
+export interface Settings {
+  /** The account that stood in for the chip correction in older games. */
+  correctionPlayerId: number | null;
 }
 
 export interface Meta {

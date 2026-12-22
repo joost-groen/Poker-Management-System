@@ -13,12 +13,8 @@ import { Lobby } from './pages/Lobby.tsx';
 import { Profile } from './pages/Profile.tsx';
 import { TablePage } from './pages/TablePage.tsx';
 
-/** The online section: routes below #/online, its own look and navigation. */
+/** The online section: routes below #/online, with its own navigation. */
 export default function OnlineApp({ path }: { path: string[] }) {
-  useEffect(() => {
-    document.documentElement.classList.add('online-mode');
-    return () => document.documentElement.classList.remove('online-mode');
-  }, []);
   // The stored account may be stale (made admin, or no longer admin): refresh it once per visit.
   const signedIn = Boolean(useAccount());
   useEffect(() => {

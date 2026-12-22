@@ -1,5 +1,6 @@
-import type { StatsGame, StatsOverview, StatsRecord } from '../../shared/types.ts';
+import type { StatsGame, StatsOverview, StatsPerson, StatsRecord } from '../../shared/types.ts';
 import { db } from './db.ts';
+import { correctionPlayer } from './settings.ts';
 import { ranking, results, type Result } from './stats.ts';
 
 /** Longer than this, a game was most likely left open by mistake; its duration says nothing. */
@@ -21,6 +22,18 @@ function durations(from: string | null): Map<number, number | null> {
   }));
 }
 
+// What the count was off by, in new games and in those where the correction account stood in for it.
+const correctionStmt = db.prepare(`
+  SELECT COALESCE(SUM(g.correction), 0) + COALESCE(SUM((
+    SELECT gp.final_stack - g.buy_in * (
+      SELECT COALESCE(SUM(CASE e.type WHEN 'buyin' THEN 1 ELSE -1 END), 0) FROM events e WHERE e.game_id = g.id AND e.player_id = gp.player_id
+    ) FROM game_players gp WHERE gp.game_id = g.id AND gp.player_id = :account
+  )), 0) AS cents
+  FROM games g WHERE g.status = 'closed' AND (:from IS NULL OR g.started_at >= :from)`);
+
+const chipCorrections = (from: string | null) =>
+  (correctionStmt.get({ from, account: correctionPlayer() }) as { cents: number }).cents;
+
 /** Longest run of consecutive results matching `hit`, per player, over their own games (oldest first). */
 function longestStreak(lines: Result[], hit: (result: number) => boolean): StatsRecord | null {
   const runs = new Map<number, { now: number; best: number }>();
@@ -37,7 +50,10 @@ function longestStreak(lines: Result[], hit: (result: number) => boolean): Stats
 
 /** Group-wide numbers for all closed games since `from` (an ISO timestamp), or all time. */
 export function stats(from: string | null): StatsOverview {
-  const all = results(from).reverse();
+  const lines = results(from);
+  const rows = ranking(from, false, lines).rows;
+  lines.reverse();
+  const all = lines.filter((r) => !r.correction);
   const active = all.filter((r) => !r.archived);
   const minutes = durations(from);
 
@@ -45,11 +61,12 @@ export function stats(from: string | null): StatsOverview {
   for (const r of all) {
     let g = games.at(-1);
     if (g?.gameId !== r.gameId) {
-      g = { gameId: r.gameId, startedAt: r.startedAt, players: 0, pot: 0, minutes: minutes.get(r.gameId) ?? null };
+      g = { gameId: r.gameId, startedAt: r.startedAt, players: 0, pot: 0, minutes: minutes.get(r.gameId) ?? null, won: 0 };
       games.push(g);
     }
     g.players++;
     g.pot += r.buyins * r.buyIn;
+    g.won += Math.max(r.result, 0);
   }
 
   const volume = games.reduce((s, g) => s + g.pot, 0);
@@ -63,11 +80,18 @@ export function stats(from: string | null): StatsOverview {
     attendance.set(r.playerId, a);
   }
 
-  const rows = ranking(from).rows;
-  const index = new Map(games.map((g, i) => [g.gameId, i + 1]));
+  const people = new Map<number, StatsPerson>(rows.map((r) => [r.playerId, { playerId: r.playerId, name: r.name, net: r.net, results: [], corrections: [] }]));
+  let index = 0;
+  for (const r of lines) {
+    if (!r.correction && games[index - 1]?.gameId !== r.gameId) index++;
+    const person = people.get(r.playerId);
+    if (r.correction) person?.corrections.push([Math.min(Math.max(index, 1), games.length), r.result]);
+    else person?.results.push([index, r.result]);
+  }
   const race = rows.slice(0, RACE_SIZE).map((row) => {
     const balance = new Array<number>(games.length + 1).fill(0);
-    for (const r of active) if (r.playerId === row.playerId) balance[index.get(r.gameId)!] += r.result;
+    const { results, corrections } = people.get(row.playerId)!;
+    for (const [i, cents] of [...results, ...corrections]) balance[i] += cents;
     for (let i = 1; i < balance.length; i++) balance[i] += balance[i - 1];
     return { playerId: row.playerId, name: row.name, balance };
   });
@@ -76,13 +100,15 @@ export function stats(from: string | null): StatsOverview {
     games,
     players: attendance.size,
     volume,
-    won: all.reduce((s, r) => s + Math.max(r.result, 0), 0),
+    won: games.reduce((s, g) => s + g.won, 0),
     avgPot: avg(volume, games.length),
     avgPlayers: games.length ? Math.round((all.length / games.length) * 10) / 10 : 0,
     avgMinutes: timed.length ? avg(timed.reduce((s, g) => s + g.minutes!, 0), timed.length) : null,
     attendance: [...attendance.values()].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name)),
     race,
     records: records(active, games, rows),
+    people: [...people.values()],
+    chipCorrections: chipCorrections(from),
   };
 }
 

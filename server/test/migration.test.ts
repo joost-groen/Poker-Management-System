@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -44,6 +44,19 @@ test('upgrading keeps live games restricted and preserves closed results', async
   const closed = games.getGame(2);
   assert.equal(closed.allowProfitCashouts, false);
   assert.deepEqual(closed.players.map((p) => p.result), [1000, -1000]);
+  assert.equal(closed.allowChipCorrection, false);
+  assert.equal(closed.correctionGame, false);
+  assert.equal(closed.correction, 0);
+
+  // The file as it was before the update is kept next to the daily backups.
+  const copies = readdirSync(join(dir, 'backups'));
+  assert.equal(copies.length, 1);
+  assert.match(copies[0], /^poker-before-update-.*\.db$/);
+  const copy = new DatabaseSync(join(dir, 'backups', copies[0]), { readOnly: true });
+  assert.equal(copy.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'correction'").get(), undefined);
+  assert.equal((copy.prepare('SELECT COUNT(*) AS n FROM events').get() as { n: number }).n, 5);
+  copy.close();
+
   const enabled = games.createGame(2000, [1, 2], true);
   db.close();
 
@@ -53,4 +66,5 @@ test('upgrading keeps live games restricted and preserves closed results', async
   assert.deepEqual(reopened.prepare('PRAGMA foreign_key_check').all(), []);
   assert.equal(reopened.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   reopened.close();
+  assert.equal(readdirSync(join(dir, 'backups')).length, 1);
 });
